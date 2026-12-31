@@ -12,6 +12,11 @@ class TileTypes(Enum):
     NUMBER = 1
     MINE = 2
 
+class GameState(Enum):
+    WIN = 0
+    LOSS = 1
+    RUNNING = 2
+
 class Tile:
     def __init__(self, tileType: TileTypes, y:int, x:int):
         self.state = TileStates.HIDDEN
@@ -27,7 +32,13 @@ class Tile:
         if self.state == TileStates.FLAGGED:
             result = '[ P ]'
         elif self.state == TileStates.HIDDEN:
-            result = f'[{chr(self.x+1+64)} {chr(self.y+1+64)}]'
+            xIncrease = 65
+            yIncrease = 65
+            if self.x > 26:
+                xIncrease = 72
+            if self.y > 26:
+                yIncrease = 72
+            result = f'[{chr(self.y+yIncrease)} {chr(self.x+xIncrease)}]'
         else:
             if self.tileType == TileTypes.MINE:
                 result = '[ X ]'
@@ -44,66 +55,94 @@ class GameManager:
         self.board = [[Tile(TileTypes.BLANK, y, x) for x in range(width)] for y in range(height)]
         self.width = width
         self.height = height
+        self.state = GameState.RUNNING
 
     def printBoard(self):
         for y in range(self.height):
             for x in range(self.width):
-                print(self.board[y][x], end = "")
+                tile = self.board[y][x]
+                print(tile.render(), end = "")
             print()
 
     def verifyMineCount(self, amt: int):
-        return self.width * self.height >= amt
+        return self.width * self.height > amt and amt >0
 
+    def getSurroundingTiles(self, tile: Tile, filterTypes: list[TileTypes]):
+        tiles: list[Tile] = []
+        directions: list[tuple[int, int]] = [(1,-1), (-1,-1), (-1,1),(1,1),(0,-1), (0,1), (-1,0), (1,0)]
+
+        for vectorY, vectorX in directions:
+            y = vectorY + tile.y
+            x = vectorX + tile.x
+            if x < self.width and x >= 0 and y < self.height and y >= 0:
+                currTile = self.board[y][x]
+                if currTile.tileType in filterTypes:
+                    tiles.append(currTile)
+
+        return tiles
+                
     def addMines(self, amt: int):
+        if not self.verifyMineCount(amt):
+            raise ValueError("Hey invalid mine count!")
 
-        if self.verifyMineCount(amt):
-            xMineCords: list[int] = sample(range(0, self.width-1), amt)
-            yMineCords : list[int] = sample(range(0, self.height-1), amt)
+        coordinates = [(y, x) for y in range(self.height) for x in range(self.width)]
+        mineLocations = sample(coordinates, amt)
 
-            for yCord, xCord in yMineCords, xMineCords:
-                self.board[yCord][xCord].tileType = TileTypes.MINE
-                # for x in range(max(0, xCord-1), min(self.width, xCord+2)):
-                #     for y in range(max(0, yCord-1), min(self.height, yCord+2)):
-                #         tile: Tile = self.board[y][x]
-                #         if tile.tileType != TileTypes.MINE:
-                #             tile.tileType = TileTypes.NUMBER
-                #             tile.value += 1
+        for yCoord, xCoord in mineLocations:
+            mineTile = self.board[yCoord][xCoord]
+            mineTile.tileType = TileTypes.MINE
+
+            surroundingTiles = self.getSurroundingTiles(mineTile, [TileTypes.BLANK, TileTypes.NUMBER])
+
+            for st in surroundingTiles:
+                st.tileType = TileTypes.NUMBER
+                st.value += 1
 
     def floodFill(self, tile: Tile):
-        tile.state = TileStates.HIDDEN if tile.state != TileStates.HIDDEN else tile.state
+        tile.state = TileStates.REVEALED
         visit: deque[tuple[int, int]] = deque()
         visit.append((tile.y, tile.x))
-        directions: list[tuple[int, int]] = [(1,-1), (-1,-1), (-1,1),(1,1),(0,-1), (0,1), (-1,0), (1,0)]
 
         while visit:
             y, x = visit.popleft()  
 
-            for yIdx, xIdx in directions:
-                yIdx += y
-                xIdx += x
+            tiles = self.getSurroundingTiles(self.board[y][x], [TileTypes.BLANK, TileTypes.NUMBER])
+            for currentTile in tiles:
+                if currentTile.state in [TileStates.HIDDEN, TileStates.FLAGGED]:
+                    currentTile.state = TileStates.REVEALED
+                    if currentTile.tileType == TileTypes.BLANK:
+                        visit.append((currentTile.y, currentTile.x))
 
-                if xIdx < self.width and xIdx >= 0 and yIdx < self.height and yIdx >= 0:
-                    currentTile: Tile = self.board[yIdx][xIdx]
-                    if currentTile.state == TileStates.HIDDEN and currentTile.tileType != TileTypes.MINE:
-                        currentTile.state = TileStates.REVEALED
-                        if currentTile.tileType == TileTypes.BLANK:
-                            visit.append((yIdx, xIdx))
-
-    def checkTile(self, yCord:int, xCord:int):
-        tile: Tile = self.board[yCord][xCord]
-        if tile.tileType != TileTypes.MINE and tile.state != TileStates.HIDDEN:
+    def checkTile(self, yCoord:int, xCoord:int, flag: bool):
+        tile: Tile = self.board[yCoord][xCoord]
+        if flag and tile.state != TileStates.REVEALED:
+            if tile.state == TileStates.FLAGGED:
+                tile.state = TileStates.HIDDEN
+            else:
+                tile.state = TileStates.FLAGGED
+        elif tile.tileType != TileTypes.MINE and tile.state == TileStates.HIDDEN:
             tile.state = TileStates.REVEALED
             if tile.tileType == TileTypes.BLANK:
                 self.floodFill(tile)
 
         elif tile.tileType == TileTypes.MINE:
-            self.revealEntireBoard()
-            self.printBoard()
-            print("You clicked a mine!")
-            print("GAME OVER!")
-
+            if tile.state != TileStates.FLAGGED:
+                self.revealEntireBoard()
+                self.printBoard()
+                self.state = GameState.LOSS
+                print("You clicked a mine!")
+                print("GAME OVER!")
 
     def revealEntireBoard(self):
         for row in self.board:
             for col in row:
                 col.state = TileStates.REVEALED
+
+    def checkWin(self):
+        if self.state == GameState.RUNNING:
+            for row in self.board:
+                for tile in row:
+                    if tile.state in (TileStates.HIDDEN, TileStates.FLAGGED) and tile.tileType in (TileTypes.NUMBER, TileTypes.BLANK):
+                        return False
+
+            return True

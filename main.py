@@ -36,11 +36,52 @@ def printInstructions():
     print("Anyone wondering why I did this it's because 2 digit numbers messed up the neat order")
     print("To flag, add F to the beginning: Example FAA")
     print("Same thing to unflag")
+    print("Type QUIT to quit the game :)")
+    input("Press enter to continue")
 
 def game():
-    print("Welcome to minesweeper \n")
+    running = True
+    while running:
+        print("Welcome to minesweeper \n")
 
-    gameRules = selectDifficulty()
-    initializeGame(*gameRules)
+        gameRules = selectDifficulty()
+        gameManager = initializeGame(*gameRules)
+        printInstructions()
+
+        while gameManager.state == ms.GameState.RUNNING:
+            gameManager.printBoard()
+            print("") 
+            userInput = input().upper()
+            inputLength = len(userInput)
+            flagMode = False
+
+            if userInput == "QUIT":
+                running = False
+            if inputLength > 3: 
+                print("ERROR: User input must be less than 4 characters")
+            elif inputLength < 2:
+                print("ERROR: User input must be 2 characters or greater")
+            else:
+                if inputLength == 3:
+                    if userInput[0] == "F":
+                        flagMode = True
+                    else:
+                        print("ERROR: User input must be 2 characters, when flagging be sure to start with F")
+                if flagMode:
+                    coord1 = ord(userInput[1]) -65
+                    coord2 = ord(userInput[2]) -65
+                else:
+                    coord1 = ord(userInput[0]) -65
+                    coord2 = ord(userInput[1]) -65
+
+                gameManager.checkTile(coord1, coord2, flagMode)
+
+            if gameManager.checkWin():
+                gameManager.state = ms.GameState.WIN
+
+            if gameManager.state == ms.GameState.WIN:
+                print("CONGRATS! You won! (Extra cool cuz this project extra sucks! If only I could decorate the terminal...)")
+                gameManager.revealEntireBoard()
+                gameManager.printBoard()
 
 game()
